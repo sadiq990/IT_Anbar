@@ -1,0 +1,70 @@
+name: maven-inventory
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: maven-inventory-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: maven
+      POSTGRES_PASSWORD: maven_secret
+      POSTGRES_DB: maven_inventory
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U maven -d maven_inventory"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    networks:
+      - maven-net
+
+  server:
+    build:
+      context: ./server
+      dockerfile: Dockerfile
+    container_name: maven-inventory-api
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://maven:maven_secret@db:5432/maven_inventory?schema=public
+      JWT_SECRET: maven-inventory-jwt-secret-change-in-production
+      JWT_EXPIRES_IN: 7d
+      PORT: 3001
+      CLIENT_URL: http://localhost:5173
+      UPLOAD_DIR: /app/uploads
+    volumes:
+      - uploads_data:/app/uploads
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/api/health').then((r)=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 40s
+    networks:
+      - maven-net
+
+  client:
+    build:
+      context: ./client
+      dockerfile: Dockerfile
+    container_name: maven-inventory-ui
+    restart: unless-stopped
+    ports:
+      - "5173:80"
+    depends_on:
+      server:
+        condition: service_healthy
+    networks:
+      - maven-net
+
+networks:
+  maven-net:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  uploads_data:

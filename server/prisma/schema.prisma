@@ -1,0 +1,190 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  INVENTORY_MANAGER
+  TECHNICIAN
+  VIEWER
+}
+
+enum AssetStatus {
+  AVAILABLE
+  IN_USE
+  ASSIGNED
+  UNDER_MAINTENANCE
+  DAMAGED
+  LOST
+  RETIRED
+}
+
+enum AssetCategory {
+  REPEATER
+  ROUTER
+  SWITCH
+  ACCESS_POINT
+  SERVER
+  LAPTOP
+  DESKTOP
+  MONITOR
+  PRINTER
+  OTHER
+}
+
+enum LocationType {
+  WAREHOUSE
+  OFFICE
+  FIELD
+}
+
+model User {
+  id           String   @id @default(cuid())
+  email        String   @unique
+  passwordHash String
+  firstName    String
+  lastName     String
+  role         UserRole @default(VIEWER)
+  avatarUrl    String?
+  isActive     Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  assignedAssets     Asset[]              @relation("AssignedTo")
+  assignedRepeaters  Repeater[]           @relation("RepeaterTechnician")
+  auditLogs          AuditLog[]
+  maintenanceRecords MaintenanceRecord[]
+}
+
+model Location {
+  id          String       @id @default(cuid())
+  name        String
+  code        String       @unique
+  type        LocationType
+  address     String?
+  city        String?
+  country     String       @default("Azerbaijan")
+  description String?
+  isActive    Boolean      @default(true)
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  assets          Asset[]
+  transfersFrom   TransferHistory[] @relation("FromLocation")
+  transfersTo     TransferHistory[] @relation("ToLocation")
+}
+
+model Asset {
+  id            String        @id @default(cuid())
+  name          String
+  brand         String
+  model         String
+  assetTag      String        @unique
+  serialNumber  String        @unique
+  category      AssetCategory
+  status        AssetStatus   @default(AVAILABLE)
+  purchaseDate  DateTime?
+  warrantyDate  DateTime?
+  supplier      String?
+  notes         String?
+  isArchived    Boolean       @default(false)
+  qrCodeData    String?
+  locationId    String
+  assignedToId  String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+
+  location         Location          @relation(fields: [locationId], references: [id])
+  assignedTo       User?             @relation("AssignedTo", fields: [assignedToId], references: [id])
+  photos           AssetPhoto[]
+  repeater         Repeater?
+  transferHistory  TransferHistory[]
+  auditLogs        AuditLog[]
+  changeHistory    ChangeHistory[]
+}
+
+model AssetPhoto {
+  id        String   @id @default(cuid())
+  assetId   String
+  filename  String
+  url       String
+  createdAt DateTime @default(now())
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
+
+model Repeater {
+  id                  String    @id @default(cuid())
+  assetId             String    @unique
+  signalStrength      Int?
+  installationSite    String
+  coverageArea        String?
+  siteCode            String    @unique
+  lastInspectionDate  DateTime?
+  assignedTechnicianId String?
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  asset              Asset               @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  assignedTechnician User?               @relation("RepeaterTechnician", fields: [assignedTechnicianId], references: [id])
+  maintenanceHistory MaintenanceRecord[]
+}
+
+model MaintenanceRecord {
+  id          String   @id @default(cuid())
+  repeaterId  String
+  technicianId String?
+  description String
+  performedAt DateTime @default(now())
+  notes       String?
+  createdAt   DateTime @default(now())
+
+  repeater   Repeater @relation(fields: [repeaterId], references: [id], onDelete: Cascade)
+  technician User?    @relation(fields: [technicianId], references: [id])
+}
+
+model TransferHistory {
+  id             String   @id @default(cuid())
+  assetId        String
+  fromLocationId String?
+  toLocationId   String
+  transferredBy  String?
+  reason         String?
+  transferredAt  DateTime @default(now())
+
+  asset        Asset     @relation(fields: [assetId], references: [id], onDelete: Cascade)
+  fromLocation Location? @relation("FromLocation", fields: [fromLocationId], references: [id])
+  toLocation   Location  @relation("ToLocation", fields: [toLocationId], references: [id])
+}
+
+model AuditLog {
+  id         String   @id @default(cuid())
+  userId     String?
+  assetId    String?
+  action     String
+  entityType String
+  entityId   String
+  details    String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  user  User?  @relation(fields: [userId], references: [id])
+  asset Asset? @relation(fields: [assetId], references: [id])
+}
+
+model ChangeHistory {
+  id        String   @id @default(cuid())
+  assetId   String
+  field     String
+  oldValue  String?
+  newValue  String?
+  changedBy String?
+  changedAt DateTime @default(now())
+
+  asset Asset @relation(fields: [assetId], references: [id], onDelete: Cascade)
+}
